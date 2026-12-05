@@ -1,0 +1,64 @@
+name: vyshmarket
+
+# Клиентам открыт только gateway (:8000) и веб-интерфейс RabbitMQ (:15672) для демонстрации.
+# Swagger внутренних сервисов: docker compose -f docker-compose.yml -f docker-compose.debug.yml up
+
+services:
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    hostname: rabbitmq # имя узла определяет папку данных: без него очереди не переживут пересоздание
+    ports:
+      - "15672:15672" # guest / guest
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    restart: unless-stopped
+
+  orders:
+    build: ./orders
+    environment:
+      DATA_DIR: /data
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+    volumes:
+      - orders-data:/data
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+  payments:
+    build: ./payments
+    environment:
+      DATA_DIR: /data
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+    volumes:
+      - payments-data:/data
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+  gateway:
+    build: ./gateway
+    environment:
+      ORDERS_URL: http://orders:8001
+      PAYMENTS_URL: http://payments:8002
+      HTTP_TIMEOUT_SECONDS: "5"
+    ports:
+      - "8000:8000"
+    depends_on:
+      orders:
+        condition: service_healthy
+      payments:
+        condition: service_healthy
+    restart: unless-stopped
+
+# У каждого сервиса своя база и свой том: общих данных нет.
+volumes:
+  rabbitmq-data:
+  orders-data:
+  payments-data:
